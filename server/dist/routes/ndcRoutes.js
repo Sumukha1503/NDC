@@ -1,0 +1,17 @@
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+const express_1 = require("express");
+const NdcController_1 = require("../controllers/NdcController");
+const auth_1 = require("../middleware/auth");
+const rbac_1 = require("../middleware/rbac");
+const roles_1 = require("../constants/roles");
+const router = (0, express_1.Router)();
+router.use(auth_1.authenticateToken);
+router.post('/apply', NdcController_1.NdcController.applyForNdc);
+router.get('/student-status', NdcController_1.NdcController.getStudentNdcStatus);
+router.get('/student-status/:studentId', NdcController_1.NdcController.getStudentNdcStatus);
+router.get('/requests', (0, rbac_1.authorizeRoles)(roles_1.UserRole.SUPER_ADMIN, roles_1.UserRole.ADMIN, roles_1.UserRole.HOD), NdcController_1.NdcController.getAllNdcRequests);
+router.get('/officer/clearances', (0, rbac_1.authorizeRoles)(roles_1.UserRole.SUPER_ADMIN, roles_1.UserRole.ADMIN, roles_1.UserRole.DEPARTMENT_OFFICER, roles_1.UserRole.HOD), NdcController_1.NdcController.getOfficerClearances);
+router.put('/clearance/:clearanceId', (0, rbac_1.authorizeRoles)(roles_1.UserRole.SUPER_ADMIN, roles_1.UserRole.ADMIN, roles_1.UserRole.DEPARTMENT_OFFICER, roles_1.UserRole.HOD), NdcController_1.NdcController.processClearance);
+router.put('/clearance/:clearanceId/override', (0, rbac_1.authorizeRoles)(roles_1.UserRole.SUPER_ADMIN), NdcController_1.NdcController.adminOverride);
+exports.default = router;

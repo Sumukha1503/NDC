@@ -1,0 +1,11 @@
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+const express_1 = require("express");
+const SettingController_1 = require("../controllers/SettingController");
+const auth_1 = require("../middleware/auth");
+const rbac_1 = require("../middleware/rbac");
+const roles_1 = require("../constants/roles");
+const router = (0, express_1.Router)();
+router.get('/', SettingController_1.SettingController.getSettings);
+router.put('/', auth_1.authenticateToken, (0, rbac_1.authorizeRoles)(roles_1.UserRole.SUPER_ADMIN), SettingController_1.SettingController.updateSettings);
+exports.default = router;

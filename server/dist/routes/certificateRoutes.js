@@ -1,0 +1,16 @@
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+const express_1 = require("express");
+const CertificateController_1 = require("../controllers/CertificateController");
+const auth_1 = require("../middleware/auth");
+const rbac_1 = require("../middleware/rbac");
+const roles_1 = require("../constants/roles");
+const router = (0, express_1.Router)();
+router.use(auth_1.authenticateToken);
+router.get('/', (0, rbac_1.authorizeRoles)(roles_1.UserRole.SUPER_ADMIN, roles_1.UserRole.ADMIN, roles_1.UserRole.HOD), CertificateController_1.CertificateController.getAllCertificates);
+router.get('/student', CertificateController_1.CertificateController.getStudentCertificates);
+router.get('/student/:studentId', (0, rbac_1.authorizeRoles)(roles_1.UserRole.SUPER_ADMIN, roles_1.UserRole.ADMIN, roles_1.UserRole.HOD), CertificateController_1.CertificateController.getStudentCertificates);
+router.get('/:id/download', CertificateController_1.CertificateController.downloadPdf);
+router.post('/:id/revoke', (0, rbac_1.authorizeRoles)(roles_1.UserRole.SUPER_ADMIN, roles_1.UserRole.ADMIN), CertificateController_1.CertificateController.revokeCertificate);
+router.post('/reissue', (0, rbac_1.authorizeRoles)(roles_1.UserRole.SUPER_ADMIN, roles_1.UserRole.ADMIN), CertificateController_1.CertificateController.reissueCertificate);
+exports.default = router;

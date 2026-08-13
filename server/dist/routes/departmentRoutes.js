@@ -1,0 +1,15 @@
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+const express_1 = require("express");
+const DepartmentController_1 = require("../controllers/DepartmentController");
+const auth_1 = require("../middleware/auth");
+const rbac_1 = require("../middleware/rbac");
+const roles_1 = require("../constants/roles");
+const router = (0, express_1.Router)();
+router.use(auth_1.authenticateToken);
+router.get('/', DepartmentController_1.DepartmentController.getAllDepartments);
+router.get('/:id', DepartmentController_1.DepartmentController.getDepartmentById);
+router.post('/', (0, rbac_1.authorizeRoles)(roles_1.UserRole.SUPER_ADMIN, roles_1.UserRole.ADMIN), DepartmentController_1.DepartmentController.createDepartment);
+router.put('/:id', (0, rbac_1.authorizeRoles)(roles_1.UserRole.SUPER_ADMIN, roles_1.UserRole.ADMIN), DepartmentController_1.DepartmentController.updateDepartment);
+router.patch('/:id/toggle', (0, rbac_1.authorizeRoles)(roles_1.UserRole.SUPER_ADMIN, roles_1.UserRole.ADMIN), DepartmentController_1.DepartmentController.toggleDepartmentStatus);
+exports.default = router;

@@ -1,0 +1,15 @@
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+const express_1 = require("express");
+const OfficerController_1 = require("../controllers/OfficerController");
+const auth_1 = require("../middleware/auth");
+const rbac_1 = require("../middleware/rbac");
+const roles_1 = require("../constants/roles");
+const router = (0, express_1.Router)();
+router.use(auth_1.authenticateToken);
+router.get('/', OfficerController_1.OfficerController.getAllOfficers);
+router.get('/:id', OfficerController_1.OfficerController.getOfficerById);
+router.post('/', (0, rbac_1.authorizeRoles)(roles_1.UserRole.SUPER_ADMIN, roles_1.UserRole.ADMIN), OfficerController_1.OfficerController.createOfficer);
+router.put('/:id', (0, rbac_1.authorizeRoles)(roles_1.UserRole.SUPER_ADMIN, roles_1.UserRole.ADMIN), OfficerController_1.OfficerController.updateOfficer);
+router.delete('/:id', (0, rbac_1.authorizeRoles)(roles_1.UserRole.SUPER_ADMIN, roles_1.UserRole.ADMIN), OfficerController_1.OfficerController.deleteOfficer);
+exports.default = router;

@@ -1,0 +1,100 @@
+import ClearanceDepartment from '../models/ClearanceDepartment';
+import { USN_DEPARTMENT_MAP } from '../constants/usnDepartmentMap';
+
+export interface UsnDepartmentResolution {
+  success: boolean;
+  code: string | null;
+  name: string | null;
+  departmentId?: any;
+  error?: string;
+}
+
+/**
+ * Normalizes USN string according to specification:
+ * 1. Remove leading/trailing spaces.
+ * 2. Convert to uppercase.
+ * 3. Remove accidental internal spaces.
+ */
+export const normalizeUsnString = (usn: string): string => {
+  if (!usn) return '';
+  return String(usn).trim().toUpperCase().replace(/\s+/g, '');
+};
+
+/**
+ * Extracts Department Code and Name from USN using centralized authoritative mapping.
+ */
+export const resolveDepartmentFromUsn = (usn: string): UsnDepartmentResolution => {
+  const normalized = normalizeUsnString(usn);
+  if (!normalized) {
+    return {
+      success: false,
+      code: null,
+      name: null,
+      error: 'Please enter a valid USN.'
+    };
+  }
+
+  // Extract 2-letter department code preceding digits (e.g. 4MC22IS001 -> IS)
+  const match = normalized.match(/\d{2}([A-Z]{2})\d+$/);
+  let code: string | null = null;
+
+  if (match && match[1]) {
+    code = match[1];
+  } else {
+    // Fallback scanner for 2-letter codes present in authoritative mapping
+    for (const k of Object.keys(USN_DEPARTMENT_MAP)) {
+      if (normalized.includes(k)) {
+        code = k;
+        break;
+      }
+    }
+  }
+
+  if (code && USN_DEPARTMENT_MAP[code]) {
+    return {
+      success: true,
+      code,
+      name: USN_DEPARTMENT_MAP[code]
+    };
+  }
+
+  return {
+    success: false,
+    code: code || null,
+    name: null,
+    error: 'Unable to determine department from USN.'
+  };
+};
+
+/**
+ * Resolves USN department and finds or creates the corresponding ClearanceDepartment document in MongoDB.
+ */
+export const getOrCreateDepartmentByUsn = async (usn: string): Promise<UsnDepartmentResolution> => {
+  const resolution = resolveDepartmentFromUsn(usn);
+  if (!resolution.success || !resolution.code || !resolution.name) {
+    return resolution;
+  }
+
+  // Find department by code or name
+  let dept = await ClearanceDepartment.findOne({
+    $or: [{ code: resolution.code }, { name: resolution.name }]
+  });
+
+  if (!dept) {
+    // Auto-create department master record if not exists
+    dept = await ClearanceDepartment.create({
+      code: resolution.code,
+      name: resolution.name,
+      description: `${resolution.name} Academic Branch Department (HOD)`,
+      requiresClearance: true,
+      isAcademicBranch: true,
+      displayOrder: 10,
+      isActive: true
+    });
+  }
+
+  return {
+    ...resolution,
+    departmentId: dept._id
+  };
+};
