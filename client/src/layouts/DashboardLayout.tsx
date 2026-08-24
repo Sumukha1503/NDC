@@ -6,13 +6,13 @@ import { FirstLoginPasswordModal } from '../components/FirstLoginPasswordModal';
 
 export const DashboardLayout: React.FC = () => {
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col">
-      <Navbar />
-      <div className="flex flex-1">
-        <Sidebar />
-        <main className="flex-1 p-6 overflow-x-hidden">
+    <div className="app">
+      <Sidebar />
+      <div className="main">
+        <Navbar />
+        <div className="content">
           <Outlet />
-        </main>
+        </div>
       </div>
       <FirstLoginPasswordModal />
     </div>

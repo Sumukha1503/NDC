@@ -1,11 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import api from '../../services/api';
-import { StatCard } from '../../components/StatCard';
-import { Users, FileCheck2, Award, Building2, CheckCircle2, Clock, AlertTriangle, XCircle } from 'lucide-react';
-import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts';
+import { Users, CheckCircle2, Clock, AlertTriangle, RefreshCw } from 'lucide-react';
 
 export const AdminDashboard: React.FC = () => {
   const [stats, setStats] = useState<any>(null);
+  const [activities, setActivities] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -14,151 +13,137 @@ export const AdminDashboard: React.FC = () => {
 
   const fetchStats = async () => {
     try {
-      const response = await api.get('/reports/dashboard');
-      setStats(response.data.stats);
+      const [statsRes, auditRes] = await Promise.all([
+        api.get('/reports/dashboard'),
+        api.get('/audit-logs?limit=5')
+      ]);
+      setStats(statsRes.data.stats);
+      setActivities(auditRes.data.logs || auditRes.data.data || []);
     } catch (err) {
-      console.error(err);
+      console.error('Error fetching admin dashboard:', err);
     } finally {
       setLoading(false);
     }
   };
 
   if (loading) {
-    return <div className="p-8 text-center text-slate-500 font-semibold">Loading admin dashboard metrics...</div>;
+    return <div className="p-8 text-center text-slate-500 font-semibold">Loading dashboard metrics...</div>;
   }
 
-  const { students, requests, certificates, departmentStats } = stats || {};
-
-  const pieData = [
-    { name: 'Approved', value: requests?.approved || 0, color: '#10b981' },
-    { name: 'In Progress', value: requests?.inProgress || 0, color: '#f59e0b' },
-    { name: 'Blocked (Dues)', value: requests?.blocked || 0, color: '#f43f5e' }
-  ];
+  const { students, requests, departmentStats } = stats || {};
 
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-xl font-extrabold text-slate-900">Institutional Dashboard</h2>
-        <p className="text-xs text-slate-500">Real-time overview of student clearances, NDC approvals, and department metrics</p>
+      {/* Section Header */}
+      <div className="section-head">
+        <div>
+          <h1 className="page-title">Dashboard</h1>
+          <p className="caption-text mt-1">Institution-wide clearance status, updated live</p>
+        </div>
+        <button className="btn btn-secondary" onClick={fetchStats}>
+          <RefreshCw className="w-3.5 h-3.5" />
+          Refresh
+        </button>
       </div>
 
-      {/* Top Metric Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard
-          title="Total Students"
-          value={students?.total || 0}
-          subtitle={`${students?.active || 0} active accounts`}
-          icon={<Users className="w-6 h-6" />}
-          color="blue"
-        />
-        <StatCard
-          title="NDC Requests"
-          value={requests?.total || 0}
-          subtitle={`${requests?.approved || 0} cleared`}
-          icon={<FileCheck2 className="w-6 h-6" />}
-          color="amber"
-        />
-        <StatCard
-          title="Issued Certificates"
-          value={certificates?.valid || 0}
-          subtitle={`${certificates?.revoked || 0} revoked`}
-          icon={<Award className="w-6 h-6" />}
-          color="emerald"
-        />
-        <StatCard
-          title="Blocked Requests"
-          value={requests?.blocked || 0}
-          subtitle="Dues pending clearance"
-          icon={<XCircle className="w-6 h-6" />}
-          color="rose"
-        />
-      </div>
-
-      {/* Recharts Analytics Section */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Department Completion Bar Chart */}
-        <div className="lg:col-span-2 bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
-          <h3 className="text-base font-bold text-slate-900">Department Clearance Completion Rate</h3>
-          <div className="h-64">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={departmentStats}>
-                <XAxis dataKey="code" stroke="#64748b" fontSize={12} />
-                <YAxis stroke="#64748b" fontSize={12} domain={[0, 100]} unit="%" />
-                <Tooltip
-                  formatter={(value: any) => [`${value}%`, 'Completion Rate']}
-                  contentStyle={{ backgroundColor: '#0f172a', borderRadius: '8px', color: '#fff', fontSize: '12px' }}
-                />
-                <Bar dataKey="completionPercentage" fill="#3b82f6" radius={[6, 6, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
+      {/* 4 Fraunces Display Stat Cards */}
+      <div className="stat-row">
+        <div className="stat-card">
+          <div className="stat-top">
+            <div className="stat-icon" style={{ background: 'var(--cobalt-50)', color: 'var(--cobalt-600)' }}>
+              <Users className="w-4 h-4" />
+            </div>
           </div>
+          <div className="display-lg">{students?.total || 0}</div>
+          <div className="caption-text mt-1">Total students</div>
         </div>
 
-        {/* Request Status Distribution Pie Chart */}
-        <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4 flex flex-col justify-between">
-          <h3 className="text-base font-bold text-slate-900">NDC Request Breakdown</h3>
-          <div className="h-48 relative flex items-center justify-center">
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie data={pieData} dataKey="value" nameKey="name" cx="50%" cy="50%" innerRadius={50} outerRadius={70} paddingAngle={4}>
-                  {pieData.map((entry, index) => (
-                    <Cell key={`cell-${index}`} fill={entry.color} />
-                  ))}
-                </Pie>
-                <Tooltip />
-              </PieChart>
-            </ResponsiveContainer>
+        <div className="stat-card">
+          <div className="stat-top">
+            <div className="stat-icon" style={{ background: 'var(--success-50)', color: 'var(--success-600)' }}>
+              <CheckCircle2 className="w-4 h-4" />
+            </div>
           </div>
-          <div className="grid grid-cols-3 gap-2 text-center text-xs font-semibold pt-2 border-t border-slate-100">
-            {pieData.map((item) => (
-              <div key={item.name}>
-                <span className="block text-[10px] text-slate-400 font-bold uppercase">{item.name}</span>
-                <span className="text-sm font-extrabold" style={{ color: item.color }}>{item.value}</span>
-              </div>
-            ))}
+          <div className="display-lg">{requests?.approved || 0}</div>
+          <div className="caption-text mt-1">Fully cleared</div>
+        </div>
+
+        <div className="stat-card">
+          <div className="stat-top">
+            <div className="stat-icon" style={{ background: 'var(--warning-50)', color: 'var(--warning-600)' }}>
+              <Clock className="w-4 h-4" />
+            </div>
           </div>
+          <div className="display-lg">{requests?.inProgress || 0}</div>
+          <div className="caption-text mt-1">Pending in ≥1 dept.</div>
+        </div>
+
+        <div className="stat-card">
+          <div className="stat-top">
+            <div className="stat-icon" style={{ background: 'var(--danger-50)', color: 'var(--danger-600)' }}>
+              <AlertTriangle className="w-4 h-4" />
+            </div>
+          </div>
+          <div className="display-lg">{requests?.blocked || 0}</div>
+          <div className="caption-text mt-1">With outstanding dues</div>
         </div>
       </div>
 
-      {/* Department Breakdown Table */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-        <div className="p-5 border-b border-slate-100">
-          <h3 className="text-base font-bold text-slate-900">Departmental Clearance Bottlenecks</h3>
+      {/* Two Column Section: Department Bars & Live Activity */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
+        {/* Clearance by Department */}
+        <div className="lg:col-span-2 card card-pad space-y-4">
+          <h2 className="h2-title">Clearance by department</h2>
+          <div className="space-y-3.5">
+            {departmentStats?.map((dept: any) => {
+              const pct = dept.completionPercentage || 0;
+              const tone = pct >= 80 ? 'success' : pct >= 50 ? 'warning' : 'danger';
+              return (
+                <div key={dept.departmentId} className="space-y-1">
+                  <div className="flex justify-between text-xs font-semibold">
+                    <span className="text-slate-900">{dept.name}</span>
+                    <span className="mono-text text-slate-500">{pct}%</span>
+                  </div>
+                  <div className="h-2 bg-slate-100 rounded-full overflow-hidden">
+                    <div
+                      className="h-full rounded-full transition-all duration-300"
+                      style={{
+                        width: `${pct}%`,
+                        backgroundColor: `var(--${tone}-600)`
+                      }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider">
-              <tr>
-                <th className="p-4">Department</th>
-                <th className="p-4">Code</th>
-                <th className="p-4">Total Assigned</th>
-                <th className="p-4">Cleared</th>
-                <th className="p-4">Dues Pending</th>
-                <th className="p-4">On Hold</th>
-                <th className="p-4">Completion %</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {departmentStats?.map((dept: any) => (
-                <tr key={dept.departmentId} className="hover:bg-slate-50/80 transition-colors">
-                  <td className="p-4 font-bold text-slate-900">{dept.name}</td>
-                  <td className="p-4 font-mono font-bold text-blue-600">{dept.code}</td>
-                  <td className="p-4 font-semibold text-slate-700">{dept.total}</td>
-                  <td className="p-4 font-bold text-emerald-600">{dept.cleared}</td>
-                  <td className="p-4 font-bold text-rose-600">{dept.due}</td>
-                  <td className="p-4 font-bold text-indigo-600">{dept.onHold}</td>
-                  <td className="p-4">
-                    <div className="flex items-center gap-2">
-                      <div className="flex-1 h-2 bg-slate-100 rounded-full overflow-hidden">
-                        <div className="h-full bg-blue-600 rounded-full" style={{ width: `${dept.completionPercentage}%` }} />
-                      </div>
-                      <span className="font-bold text-slate-800">{dept.completionPercentage}%</span>
+
+        {/* Recent Activity Stream */}
+        <div className="card card-pad space-y-4">
+          <h2 className="h2-title">Recent activity</h2>
+          <div className="space-y-3.5">
+            {activities.length === 0 ? (
+              <p className="caption-text">No recent activity logs.</p>
+            ) : (
+              activities.map((act: any) => (
+                <div key={act._id} className="flex gap-2.5 items-start text-xs">
+                  <div
+                    className="w-2 h-2 rounded-full mt-1.5 shrink-0"
+                    style={{ background: 'var(--cobalt-600)' }}
+                  />
+                  <div>
+                    <div className="font-semibold text-slate-900 leading-tight">
+                      {act.action || act.details}
                     </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                    <div className="caption-text text-slate-400">
+                      {act.createdAt ? new Date(act.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Just now'}
+                    </div>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
         </div>
       </div>
     </div>

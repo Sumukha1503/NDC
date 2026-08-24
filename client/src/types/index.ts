@@ -45,8 +45,11 @@ export interface Department {
   code: string;
   description?: string;
   requiresClearance: boolean;
+  isAcademicBranch?: boolean;
   displayOrder: number;
   isActive: boolean;
+  hodName?: string;
+  hodDesignation?: string;
 }
 
 export interface ClearanceOfficer {

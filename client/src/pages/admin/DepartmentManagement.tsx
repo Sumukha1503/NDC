@@ -15,7 +15,9 @@ export const DepartmentManagement: React.FC = () => {
     code: '',
     description: '',
     requiresClearance: true,
-    displayOrder: 0
+    displayOrder: 0,
+    hodName: '',
+    hodDesignation: 'Head of the Department'
   });
   const [submitting, setSubmitting] = useState(false);
   const [modalError, setModalError] = useState('');
@@ -43,7 +45,9 @@ export const DepartmentManagement: React.FC = () => {
         code: dept.code,
         description: dept.description || '',
         requiresClearance: dept.requiresClearance,
-        displayOrder: dept.displayOrder || 0
+        displayOrder: dept.displayOrder || 0,
+        hodName: dept.hodName || '',
+        hodDesignation: dept.hodDesignation || 'Head of the Department'
       });
     } else {
       setEditingDepartment(null);
@@ -52,7 +56,9 @@ export const DepartmentManagement: React.FC = () => {
         code: '',
         description: '',
         requiresClearance: true,
-        displayOrder: departments.length + 1
+        displayOrder: departments.length + 1,
+        hodName: '',
+        hodDesignation: 'Head of the Department'
       });
     }
     setModalError('');
@@ -117,7 +123,7 @@ export const DepartmentManagement: React.FC = () => {
                   <th className="p-4">Order</th>
                   <th className="p-4">Code</th>
                   <th className="p-4">Department Name</th>
-                  <th className="p-4">Description</th>
+                  <th className="p-4">HOD (Certificate Signatory)</th>
                   <th className="p-4">Clearance Required</th>
                   <th className="p-4">Status</th>
                   <th className="p-4 text-right">Actions</th>
@@ -129,7 +135,16 @@ export const DepartmentManagement: React.FC = () => {
                     <td className="p-4 font-bold text-slate-400">#{dept.displayOrder}</td>
                     <td className="p-4 font-mono font-bold text-blue-700">{dept.code}</td>
                     <td className="p-4 font-bold text-slate-900">{dept.name}</td>
-                    <td className="p-4 text-slate-600">{dept.description || 'N/A'}</td>
+                    <td className="p-4">
+                      {dept.hodName ? (
+                        <div>
+                          <span className="font-bold text-slate-900 block">{dept.hodName}</span>
+                          <span className="text-[10px] text-slate-500">{dept.hodDesignation || 'Head of the Department'}</span>
+                        </div>
+                      ) : (
+                        <span className="text-slate-400 italic">Not configured</span>
+                      )}
+                    </td>
                     <td className="p-4">
                       {dept.requiresClearance ? (
                         <span className="px-2 py-0.5 bg-blue-50 text-blue-700 font-bold rounded border border-blue-200 text-[10px]">
@@ -217,10 +232,40 @@ export const DepartmentManagement: React.FC = () => {
                   type="text"
                   value={formData.name}
                   onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                  placeholder="e.g. Central Library"
+                  placeholder="e.g. Information Science & Engineering"
                   required
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg font-medium text-slate-900"
                 />
+              </div>
+
+              {/* HOD Configuration for Certificate Signature */}
+              <div className="p-3 bg-blue-50/60 border border-blue-200 rounded-xl space-y-2">
+                <div className="font-bold text-blue-950 text-xs flex items-center gap-1.5">
+                  <Building2 className="w-3.5 h-3.5 text-blue-600" />
+                  HOD Certificate Signatory
+                </div>
+                <div className="grid grid-cols-1 gap-2">
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-0.5 text-[11px]">HOD Full Name (Printed on Certificate)</label>
+                    <input
+                      type="text"
+                      value={formData.hodName}
+                      onChange={(e) => setFormData({ ...formData, hodName: e.target.value })}
+                      placeholder="e.g. Dr. Umashankar M."
+                      className="w-full px-3 py-1.5 bg-white border border-slate-300 rounded-lg font-medium text-slate-900"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-0.5 text-[11px]">HOD Designation</label>
+                    <input
+                      type="text"
+                      value={formData.hodDesignation}
+                      onChange={(e) => setFormData({ ...formData, hodDesignation: e.target.value })}
+                      placeholder="e.g. Head of the Department"
+                      className="w-full px-3 py-1.5 bg-white border border-slate-300 rounded-lg font-medium text-slate-900"
+                    />
+                  </div>
+                </div>
               </div>
 
               <div>

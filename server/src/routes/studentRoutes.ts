@@ -20,5 +20,9 @@ router.post('/', authorizeRoles(UserRole.SUPER_ADMIN, UserRole.ADMIN), StudentCo
 router.put('/:id', authorizeRoles(UserRole.SUPER_ADMIN, UserRole.ADMIN), StudentController.updateStudent);
 router.delete('/:id', authorizeRoles(UserRole.SUPER_ADMIN, UserRole.ADMIN), StudentController.deleteStudent);
 router.post('/bulk-delete', authorizeRoles(UserRole.SUPER_ADMIN, UserRole.ADMIN), StudentController.bulkDeleteStudents);
+router.post('/bulk-batch', authorizeRoles(UserRole.SUPER_ADMIN, UserRole.ADMIN), StudentController.bulkUpdateBatch);
 
 export default router;
+
+
+

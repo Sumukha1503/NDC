@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import api from '../../services/api';
 import * as xlsx from 'xlsx';
-import { Upload, FileSpreadsheet, CheckCircle2, AlertTriangle, XCircle, ArrowRight, Download, RefreshCw } from 'lucide-react';
+import { Upload, Download, CheckCircle2, RefreshCw, Loader2 } from 'lucide-react';
 
 export const BulkImport: React.FC = () => {
   const [step, setStep] = useState(1);
@@ -9,41 +9,67 @@ export const BulkImport: React.FC = () => {
   const [preview, setPreview] = useState<any>(null);
   const [duplicateAction, setDuplicateAction] = useState<'SKIP' | 'UPDATE'>('SKIP');
   const [loading, setLoading] = useState(false);
+  const [progressPercent, setProgressPercent] = useState(0);
+  const [progressStatusText, setProgressStatusText] = useState('');
   const [importResult, setImportResult] = useState<any>(null);
   const [error, setError] = useState('');
 
+  const simulateProgress = (startText: string, targetPercent = 95, durationMs = 1500) => {
+    setProgressPercent(0);
+    setProgressStatusText(startText);
+
+    const stepTime = 50;
+    const totalSteps = durationMs / stepTime;
+    const increment = targetPercent / totalSteps;
+
+    let current = 0;
+    const timer = setInterval(() => {
+      current += increment;
+      if (current >= targetPercent) {
+        current = targetPercent;
+        clearInterval(timer);
+      }
+      setProgressPercent(Math.floor(current));
+    }, stepTime);
+
+    return timer;
+  };
+
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
-      setFile(e.target.files[0]);
+      const selected = e.target.files[0];
+      setFile(selected);
       setError('');
+      processFilePreview(selected);
     }
   };
 
-  const handleDownloadTemplate = () => {
-    window.location.href = '/api/v1/students/template';
-  };
-
-  const handlePreviewUpload = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!file) {
-      setError('Please select an Excel (.xlsx, .xls) or CSV (.csv) file.');
-      return;
-    }
-
+  const processFilePreview = async (selectedFile: File) => {
     setLoading(true);
     setError('');
+    setStep(2); // Stage 2: Validating & progress state
+
+    const timer = simulateProgress('Reading Excel spreadsheet & validating rows...', 90, 1800);
 
     const formData = new FormData();
-    formData.append('file', file);
+    formData.append('file', selectedFile);
 
     try {
       const response = await api.post('/students/import/preview', formData, {
         headers: { 'Content-Type': 'multipart/form-data' }
       });
+      clearInterval(timer);
+      setProgressPercent(100);
+      setProgressStatusText('Validation complete 100%');
       setPreview(response.data.data);
-      setStep(2);
+
+      setTimeout(() => {
+        setStep(3); // Stage 3: Summary & Preview
+      }, 400);
     } catch (err: any) {
+      clearInterval(timer);
       setError(err.response?.data?.message || 'File parsing and validation failed.');
+      setStep(1);
     } finally {
       setLoading(false);
     }
@@ -55,14 +81,23 @@ export const BulkImport: React.FC = () => {
     setLoading(true);
     setError('');
 
+    const timer = simulateProgress('Synchronizing student profiles & updating department clearance desks...', 92, 2200);
+
     try {
       const response = await api.post('/students/import/confirm', {
         rows: preview.rows,
         duplicateAction
       });
+      clearInterval(timer);
+      setProgressPercent(100);
+      setProgressStatusText('Database synchronization complete 100%');
       setImportResult(response.data.data);
-      setStep(3);
+
+      setTimeout(() => {
+        setStep(4); // Stage 4: Complete
+      }, 500);
     } catch (err: any) {
+      clearInterval(timer);
       setError(err.response?.data?.message || 'Import execution failed.');
     } finally {
       setLoading(false);
@@ -84,14 +119,16 @@ export const BulkImport: React.FC = () => {
     setPreview(null);
     setImportResult(null);
     setError('');
+    setProgressPercent(0);
   };
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      {/* Section Header */}
+      <div className="section-head">
         <div>
-          <h2 className="text-xl font-extrabold text-slate-900">Bulk Student Import</h2>
-          <p className="text-xs text-slate-500">Import thousands of student records using Excel or CSV templates</p>
+          <h1 className="page-title">Import Students</h1>
+          <p className="caption-text mt-1">Upload a CSV or XLSX roster to add or update student records</p>
         </div>
 
         <a
@@ -99,249 +136,164 @@ export const BulkImport: React.FC = () => {
           download="Students.xlsx"
           target="_blank"
           rel="noopener noreferrer"
-          className="px-4 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-semibold border border-emerald-200 text-xs rounded-xl transition-colors flex items-center gap-2"
+          className="btn btn-secondary text-xs"
         >
-          <Download className="w-4 h-4" />
-          Download Excel Template
+          <Download className="w-3.5 h-3.5" />
+          Download Sample Template
         </a>
       </div>
 
-      {/* Multi-Step Wizard Indicator */}
-      <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex items-center justify-between max-w-2xl mx-auto text-xs font-bold">
-        <div className={`flex items-center gap-2 ${step >= 1 ? 'text-blue-600' : 'text-slate-400'}`}>
-          <span className={`w-6 h-6 rounded-full flex items-center justify-center font-bold text-xs ${step >= 1 ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-500'}`}>1</span>
-          Upload File
-        </div>
-        <div className="h-0.5 w-12 bg-slate-200" />
-        <div className={`flex items-center gap-2 ${step >= 2 ? 'text-blue-600' : 'text-slate-400'}`}>
-          <span className={`w-6 h-6 rounded-full flex items-center justify-center font-bold text-xs ${step >= 2 ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-500'}`}>2</span>
-          Validation & Strategy
-        </div>
-        <div className="h-0.5 w-12 bg-slate-200" />
-        <div className={`flex items-center gap-2 ${step >= 3 ? 'text-blue-600' : 'text-slate-400'}`}>
-          <span className={`w-6 h-6 rounded-full flex items-center justify-center font-bold text-xs ${step >= 3 ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-500'}`}>3</span>
-          Import Results
-        </div>
-      </div>
-
-      {error && (
-        <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold max-w-2xl mx-auto">
-          {error}
-        </div>
-      )}
-
-      {/* STEP 1: UPLOAD FILE */}
-      {step === 1 && (
-        <div className="bg-white rounded-2xl p-8 border border-slate-200 shadow-sm max-w-2xl mx-auto space-y-6">
-          <form onSubmit={handlePreviewUpload} className="space-y-6">
-            <div className="border-2 border-dashed border-slate-300 rounded-2xl p-8 text-center hover:border-blue-500 transition-colors bg-slate-50/50">
-              <FileSpreadsheet className="w-12 h-12 text-slate-400 mx-auto mb-3" />
-              <p className="text-sm font-bold text-slate-700">Drag & Drop Student Excel File</p>
-              <p className="text-xs text-slate-400 mt-1 mb-4">Supports .xlsx, .xls, or .csv up to 10MB</p>
-              <input
-                type="file"
-                accept=".xlsx, .xls, .csv"
-                onChange={handleFileChange}
-                className="hidden"
-                id="file-upload"
-              />
-              <label
-                htmlFor="file-upload"
-                className="inline-flex items-center gap-2 px-5 py-2.5 bg-white hover:bg-slate-100 text-slate-700 font-semibold border border-slate-300 rounded-xl text-xs cursor-pointer shadow-xs transition-colors"
-              >
-                <Upload className="w-4 h-4" />
-                Browse File
-              </label>
-              {file && (
-                <p className="text-xs font-bold text-blue-600 mt-3 font-mono">Selected: {file.name}</p>
-              )}
-            </div>
-
-            <button
-              type="submit"
-              disabled={!file || loading}
-              className="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm rounded-xl shadow-md transition-all flex items-center justify-center gap-2 disabled:opacity-50"
-            >
-              {loading ? 'Parsing File & Checking Duplicates...' : 'Upload & Proceed to Validation'}
-              <ArrowRight className="w-4 h-4" />
-            </button>
-          </form>
-        </div>
-      )}
-
-      {/* STEP 2: PREVIEW & DUPLICATE STRATEGY */}
-      {step === 2 && preview && (
-        <div className="space-y-6">
-          {/* Summary Cards */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-            <div className="bg-white p-4 rounded-xl border border-slate-200 text-center">
-              <span className="text-xs font-semibold text-slate-400">Total Records</span>
-              <p className="text-2xl font-bold text-slate-900">{preview.totalRecords}</p>
-            </div>
-            <div className="bg-white p-4 rounded-xl border border-emerald-200 text-center bg-emerald-50/30">
-              <span className="text-xs font-semibold text-emerald-600">Valid Records</span>
-              <p className="text-2xl font-bold text-emerald-700">{preview.validRecords}</p>
-            </div>
-            <div className="bg-white p-4 rounded-xl border border-amber-200 text-center bg-amber-50/30">
-              <span className="text-xs font-semibold text-amber-600">Duplicate USNs</span>
-              <p className="text-2xl font-bold text-amber-700">{preview.duplicateRecords}</p>
-            </div>
-            <div className="bg-white p-4 rounded-xl border border-rose-200 text-center bg-rose-50/30">
-              <span className="text-xs font-semibold text-rose-600">Invalid Records</span>
-              <p className="text-2xl font-bold text-rose-700">{preview.invalidRecords}</p>
-            </div>
+      <div className="card card-pad max-w-2xl">
+        {error && (
+          <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold rounded-xl mb-4">
+            {error}
           </div>
+        )}
 
-          {/* Duplicate Strategy Selection */}
-          <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-3">
-            <h3 className="text-sm font-bold text-slate-900">Select Duplicate USN Strategy</h3>
-            <div className="flex gap-4">
-              <label className="flex items-center gap-2 cursor-pointer border p-3 rounded-xl flex-1 hover:bg-slate-50 transition-colors">
-                <input
-                  type="radio"
-                  name="duplicateStrategy"
-                  value="SKIP"
-                  checked={duplicateAction === 'SKIP'}
-                  onChange={() => setDuplicateAction('SKIP')}
-                  className="text-blue-600 focus:ring-blue-500"
-                />
-                <div>
-                  <p className="text-xs font-bold text-slate-900">SKIP Existing Students (Default)</p>
-                  <p className="text-[11px] text-slate-500">Ignore rows with USNs that already exist in database.</p>
-                </div>
-              </label>
-
-              <label className="flex items-center gap-2 cursor-pointer border p-3 rounded-xl flex-1 hover:bg-slate-50 transition-colors">
-                <input
-                  type="radio"
-                  name="duplicateStrategy"
-                  value="UPDATE"
-                  checked={duplicateAction === 'UPDATE'}
-                  onChange={() => setDuplicateAction('UPDATE')}
-                  className="text-blue-600 focus:ring-blue-500"
-                />
-                <div>
-                  <p className="text-xs font-bold text-slate-900">UPDATE Existing Students</p>
-                  <p className="text-[11px] text-slate-500">Overwrite student records with newly uploaded file details.</p>
-                </div>
-              </label>
-            </div>
-          </div>
-
-          {/* Row-by-Row Preview Table */}
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden space-y-3 p-4">
-            <h3 className="text-sm font-bold text-slate-900 px-2">Line-Item Validation Breakdown</h3>
-            <div className="overflow-x-auto max-h-96">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase">
-                  <tr>
-                    <th className="p-3">Row</th>
-                    <th className="p-3">USN</th>
-                    <th className="p-3">Student Name</th>
-                    <th className="p-3">Email</th>
-                    <th className="p-3">Detected Department</th>
-                    <th className="p-3">Validation Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {preview.rows.map((row: any, idx: number) => (
-                    <tr key={idx} className={row.isValid ? 'hover:bg-slate-50' : 'bg-rose-50/40'}>
-                      <td className="p-3 font-semibold text-slate-500">{row.rowNumber}</td>
-                      <td className="p-3 font-mono font-bold text-slate-900">{row.usn}</td>
-                      <td className="p-3 font-medium text-slate-900">{row.fullName}</td>
-                      <td className="p-3 text-slate-600">{row.email}</td>
-                      <td className="p-3 text-slate-800 font-semibold">
-                        {row.detectedDepartmentName || row.departmentCodeOrName}
-                        {row.detectedDepartmentCode && (
-                          <span className="ml-1 px-1.5 py-0.5 bg-blue-50 text-blue-700 font-mono rounded text-[10px] border border-blue-200">
-                            {row.detectedDepartmentCode}
-                          </span>
-                        )}
-                      </td>
-                      <td className="p-3">
-                        {row.isValid ? (
-                          <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded font-bold text-[10px]">Valid</span>
-                        ) : row.isDuplicate ? (
-                          <span className="px-2 py-0.5 bg-amber-100 text-amber-800 rounded font-bold text-[10px]">Duplicate USN</span>
-                        ) : (
-                          <span className="px-2 py-0.5 bg-rose-100 text-rose-800 rounded font-bold text-[10px]">Invalid: {row.errors.join(', ')}</span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          <div className="flex gap-4">
-            <button
-              onClick={handleReset}
-              className="py-3 px-6 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl text-xs"
-            >
-              Cancel & Re-upload
-            </button>
-            <button
-              onClick={handleConfirmImport}
-              disabled={loading}
-              className="flex-1 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-sm shadow-md transition-all disabled:opacity-50"
-            >
-              {loading ? 'Executing Database Import...' : 'Confirm & Execute Import'}
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* STEP 3: IMPORT SUMMARY */}
-      {step === 3 && importResult && (
-        <div className="bg-white rounded-2xl p-8 border border-slate-200 shadow-sm max-w-xl mx-auto text-center space-y-6">
-          <div className="w-16 h-16 bg-emerald-50 text-emerald-600 rounded-full flex items-center justify-center mx-auto">
-            <CheckCircle2 className="w-10 h-10" />
-          </div>
-
+        {/* Stage 1: Dropzone Upload */}
+        {step === 1 && (
           <div>
-            <h3 className="text-xl font-bold text-slate-900">Bulk Student Import Complete</h3>
-            <p className="text-xs text-slate-500 mt-1">Database synchronization has finished successfully.</p>
+            <input
+              type="file"
+              accept=".xlsx, .xls, .csv"
+              onChange={handleFileChange}
+              className="hidden"
+              id="file-upload"
+            />
+            <label htmlFor="file-upload" className="dropzone block">
+              <Upload className="w-8 h-8 text-slate-400 mx-auto mb-2" />
+              <div className="font-bold text-sm text-slate-900 mb-1">Drag a file here, or click to browse</div>
+              <div className="caption-text">CSV or XLSX · USN, Name, Department, Batch columns required</div>
+            </label>
           </div>
+        )}
 
-          <div className="grid grid-cols-4 gap-2 text-center text-xs font-semibold p-4 bg-slate-50 rounded-xl border border-slate-200">
-            <div>
-              <span className="block text-emerald-600 font-bold text-lg">{importResult.imported}</span>
-              <span className="text-slate-500">Imported</span>
+        {/* Stage 2: Real-time 0% to 100% Progress Bar */}
+        {step === 2 && (
+          <div className="space-y-4 py-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <Loader2 className="w-5 h-5 text-blue-600 animate-spin" />
+                <div>
+                  <div className="font-bold text-xs text-slate-900">{file?.name}</div>
+                  <div className="caption-text">{progressStatusText}</div>
+                </div>
+              </div>
+              <span className="mono-text font-black text-sm text-blue-600">{progressPercent}%</span>
             </div>
-            <div>
-              <span className="block text-blue-600 font-bold text-lg">{importResult.updated}</span>
-              <span className="text-slate-500">Updated</span>
-            </div>
-            <div>
-              <span className="block text-amber-600 font-bold text-lg">{importResult.skipped}</span>
-              <span className="text-slate-500">Skipped</span>
-            </div>
-            <div>
-              <span className="block text-rose-600 font-bold text-lg">{importResult.failed}</span>
-              <span className="text-slate-500">Failed</span>
+
+            {/* Dynamic 0-100% Progress Bar Container */}
+            <div className="h-3.5 w-full bg-slate-100 rounded-full overflow-hidden border border-slate-200">
+              <div
+                className="h-full bg-blue-600 rounded-full transition-all duration-150 ease-out"
+                style={{ width: `${progressPercent}%` }}
+              />
             </div>
           </div>
+        )}
 
-          {importResult.errorReport && importResult.errorReport.length > 0 && (
-            <button
-              onClick={handleDownloadErrorReport}
-              className="w-full py-2.5 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs rounded-xl border border-rose-200 flex items-center justify-center gap-2 transition-colors"
-            >
-              <Download className="w-4 h-4" />
-              Download Error Report XLSX ({importResult.errorReport.length} Rows)
-            </button>
-          )}
+        {/* Stage 3: Summary Validation & Duplicate Options */}
+        {step === 3 && preview && (
+          <div className="space-y-4">
+            <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
+              <CheckCircle2 className="w-5 h-5 text-emerald-600" />
+              <span>{preview.validRecords} records ready · {preview.invalidRecords} need attention</span>
+            </div>
 
-          <button
-            onClick={handleReset}
-            className="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-sm shadow-md transition-all flex items-center justify-center gap-2"
-          >
-            <RefreshCw className="w-4 h-4" />
-            Start New Import Operation
-          </button>
-        </div>
-      )}
+            <div className="hairline"></div>
+
+            <div className="space-y-1 text-xs">
+              <div className="kv-row"><span className="muted">Total Roster Records</span><span className="mono-text font-bold">{preview.totalRecords}</span></div>
+              <div className="kv-row"><span className="muted">Valid Student Profiles</span><span className="mono-text font-bold text-emerald-600">{preview.validRecords}</span></div>
+              <div className="kv-row"><span className="muted">Duplicate USNs</span><span className="mono-text font-bold text-amber-600">{preview.duplicateRecords}</span></div>
+              <div className="kv-row"><span className="muted">Rows with Errors</span><span className="mono-text font-bold text-rose-600">{preview.invalidRecords}</span></div>
+            </div>
+
+            <div className="hairline"></div>
+
+            <div>
+              <label className="field-label">Duplicate USN Strategy</label>
+              <div className="grid grid-cols-2 gap-2 text-xs">
+                <label className={`p-3 rounded-xl border cursor-pointer font-medium transition-all ${duplicateAction === 'SKIP' ? 'bg-blue-50 border-blue-600 font-bold' : 'bg-slate-50 border-slate-200'}`}>
+                  <input
+                    type="radio"
+                    name="strategy"
+                    checked={duplicateAction === 'SKIP'}
+                    onChange={() => setDuplicateAction('SKIP')}
+                    className="mr-2"
+                  />
+                  Skip Existing
+                </label>
+
+                <label className={`p-3 rounded-xl border cursor-pointer font-medium transition-all ${duplicateAction === 'UPDATE' ? 'bg-blue-50 border-blue-600 font-bold' : 'bg-slate-50 border-slate-200'}`}>
+                  <input
+                    type="radio"
+                    name="strategy"
+                    checked={duplicateAction === 'UPDATE'}
+                    onChange={() => setDuplicateAction('UPDATE')}
+                    className="mr-2"
+                  />
+                  Update Existing
+                </label>
+              </div>
+            </div>
+
+            {loading ? (
+              <div className="space-y-3 pt-3">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-slate-800">
+                    <Loader2 className="w-4 h-4 text-blue-600 animate-spin" />
+                    <span>{progressStatusText}</span>
+                  </div>
+                  <span className="mono-text font-black text-xs text-blue-600">{progressPercent}%</span>
+                </div>
+                <div className="h-2.5 w-full bg-slate-100 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-blue-600 rounded-full transition-all duration-150 ease-out"
+                    style={{ width: `${progressPercent}%` }}
+                  />
+                </div>
+              </div>
+            ) : (
+              <div className="flex gap-2 pt-3">
+                <button onClick={handleConfirmImport} disabled={loading} className="btn btn-primary">
+                  Confirm Import
+                </button>
+                <button onClick={handleReset} className="btn btn-secondary">
+                  Cancel
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Stage 4: Import Complete */}
+        {step === 4 && importResult && (
+          <div className="text-center space-y-4 py-4">
+            <div className="w-12 h-12 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto">
+              <CheckCircle2 className="w-8 h-8" />
+            </div>
+            <h3 className="h2-title">{importResult.imported + importResult.updated} student records imported (100% Complete)</h3>
+            <p className="caption-text max-w-xs mx-auto">
+              The imported roster is now live across every central clearance department's queue.
+            </p>
+
+            {importResult.errorReport && importResult.errorReport.length > 0 && (
+              <button onClick={handleDownloadErrorReport} className="btn btn-secondary text-xs text-rose-600 border-rose-200">
+                <Download className="w-3.5 h-3.5" />
+                Download Error Report XLSX ({importResult.errorReport.length} Rows)
+              </button>
+            )}
+
+            <div>
+              <button onClick={handleReset} className="btn btn-secondary text-xs mt-2">
+                <RefreshCw className="w-3.5 h-3.5" />
+                Import Another File
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
 };

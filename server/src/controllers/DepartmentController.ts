@@ -59,7 +59,7 @@ export class DepartmentController {
 
   public static async updateDepartment(req: AuthRequest, res: Response): Promise<void> {
     try {
-      const { name, code, description, requiresClearance, displayOrder, isActive } = req.body;
+      const { name, code, description, requiresClearance, displayOrder, isActive, hodName, hodDesignation } = req.body;
       const department = await ClearanceDepartment.findById(req.params.id);
       if (!department) {
         res.status(404).json({ success: false, message: 'Department not found.' });
@@ -74,6 +74,8 @@ export class DepartmentController {
       if (requiresClearance !== undefined) department.requiresClearance = requiresClearance;
       if (displayOrder !== undefined) department.displayOrder = parseInt(displayOrder, 10);
       if (isActive !== undefined) department.isActive = isActive;
+      if (hodName !== undefined) department.hodName = String(hodName).trim();
+      if (hodDesignation !== undefined) department.hodDesignation = String(hodDesignation).trim();
 
       await department.save();
 

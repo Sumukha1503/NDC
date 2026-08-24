@@ -7,7 +7,7 @@ import NdcRequest from '../models/NdcRequest';
 import Student from '../models/Student';
 import ClearanceDepartment from '../models/ClearanceDepartment';
 import Setting from '../models/Setting';
-import { CertificateStatus, NdcRequestStatus } from '../constants/statuses';
+import { CertificateStatus, DepartmentClearanceStatus, NdcRequestStatus } from '../constants/statuses';
 import { PdfService } from './PdfService';
 import { AuditService } from './AuditService';
 
@@ -45,18 +45,39 @@ export class CertificateService {
       throw new Error('NDC Request not found.');
     }
 
-    if (request.status !== NdcRequestStatus.APPROVED) {
-      throw new Error(`Cannot issue certificate for an NDC request with status [${request.status}]. Status must be APPROVED.`);
-    }
-
     const student = await Student.findById(request.studentId);
     const department = student ? await ClearanceDepartment.findById(student.departmentId) : null;
 
-    // Check if valid certificate already exists for this request
+    // Strict Validation: Query all clearance tasks and ensure ZERO dues, holds, or pending tasks
+    const NdcClearance = (await import('../models/NdcClearance')).default;
+    const clearanceDocs = await NdcClearance.find({ ndcRequestId: request._id })
+      .populate('departmentId')
+      .populate('reviewedBy', 'name role')
+      .sort({ createdAt: 1 });
+
+    const hasDuesOrHolds = clearanceDocs.some((c: any) => 
+      c.status === DepartmentClearanceStatus.DUE || 
+      c.status === DepartmentClearanceStatus.ON_HOLD || 
+      c.status === DepartmentClearanceStatus.PENDING ||
+      (c.dueAmount && c.dueAmount > 0)
+    );
+
+    if (hasDuesOrHolds || clearanceDocs.length === 0) {
+      throw new Error('Cannot generate or provide certificate: Student has pending departmental dues, unresolved holds, or pending evaluations.');
+    }
+
     const existingCert = await NdcCertificate.findOne({
       ndcRequestId: request._id,
       status: CertificateStatus.VALID
     });
+
+    const clearanceItems = clearanceDocs.map((c: any) => ({
+      departmentName: c.departmentId?.name || 'Department Desk',
+      departmentCode: c.departmentId?.code || 'DEPT',
+      status: c.status || 'CLEARED',
+      approvalTimestamp: c.reviewedAt || c.updatedAt || new Date(),
+      reviewedByName: c.reviewedBy?.name || 'Clearance Officer'
+    }));
 
     if (existingCert) {
       if (existingCert.pdfPath) {
@@ -74,7 +95,9 @@ export class CertificateService {
               departmentName: department ? department.name : existingCert.departmentName || 'General',
               batch: student?.batch || '2022-2026',
               academicYear: student?.academicYear || '2025-2026',
-              issuedAt: existingCert.issuedAt || new Date()
+              issuedAt: existingCert.issuedAt || new Date(),
+              hodName: department?.hodName,
+              clearances: clearanceItems
             },
             existingPdfFullPath
           );
@@ -97,7 +120,7 @@ export class CertificateService {
     const uploadsDir = path.resolve(process.cwd(), 'uploads/certificates');
     const pdfPath = path.join(uploadsDir, filename);
 
-    // Render PDF
+    // Render PDF with Itemized Department Approval Timestamps
     await PdfService.generateCertificatePdf(
       {
         certificateNumber,
@@ -106,7 +129,9 @@ export class CertificateService {
         departmentName: department ? department.name : student.departmentName || 'General',
         batch: student.batch,
         academicYear: student.academicYear,
-        issuedAt: new Date()
+        issuedAt: new Date(),
+        hodName: department?.hodName,
+        clearances: clearanceItems
       },
       pdfPath
     );

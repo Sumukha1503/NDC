@@ -24,6 +24,7 @@ import { CertificateManagement } from './pages/admin/CertificateManagement';
 import { ReportsAnalytics } from './pages/admin/ReportsAnalytics';
 import { AuditLogs } from './pages/admin/AuditLogs';
 import { Settings } from './pages/admin/Settings';
+import { TeachingDepartmentView } from './pages/teaching/TeachingDepartmentView';
 
 // Protected Route Guard
 const ProtectedRoute = ({ children, allowedRoles }: { children: React.ReactNode; allowedRoles?: string[] }) => {
@@ -86,14 +87,7 @@ export const App: React.FC = () => {
               </ProtectedRoute>
             }
           />
-          <Route
-            path="/student/no-due"
-            element={
-              <ProtectedRoute allowedRoles={['STUDENT']}>
-                <ApplyNdc />
-              </ProtectedRoute>
-            }
-          />
+          <Route path="/student/no-due" element={<Navigate to="/student/dashboard" replace />} />
           <Route
             path="/student/certificates"
             element={
@@ -125,6 +119,14 @@ export const App: React.FC = () => {
             element={
               <ProtectedRoute allowedRoles={['DEPARTMENT_OFFICER', 'HOD']}>
                 <OfficerHistory />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/teaching-departments"
+            element={
+              <ProtectedRoute allowedRoles={['SUPER_ADMIN', 'ADMIN', 'HOD', 'DEPARTMENT_OFFICER']}>
+                <TeachingDepartmentView />
               </ProtectedRoute>
             }
           />

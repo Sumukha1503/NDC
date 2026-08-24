@@ -15,6 +15,7 @@ import verifyRoutes from './routes/verifyRoutes';
 import reportRoutes from './routes/reportRoutes';
 import auditRoutes from './routes/auditRoutes';
 import settingRoutes from './routes/settingRoutes';
+import teachingDepartmentRoutes from './routes/teachingDepartmentRoutes';
 
 dotenv.config();
 
@@ -40,6 +41,7 @@ app.use('/api/v1/verify', verifyRoutes);
 app.use('/api/v1/reports', reportRoutes);
 app.use('/api/v1/audit-logs', auditRoutes);
 app.use('/api/v1/settings', settingRoutes);
+app.use('/api/v1/teaching-department', teachingDepartmentRoutes);
 
 // Health check endpoint
 app.get('/api/v1/health', (req, res) => {

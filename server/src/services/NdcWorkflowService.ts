@@ -9,40 +9,31 @@ import { AuditService } from './AuditService';
 
 export class NdcWorkflowService {
   /**
-   * Create an NDC Request for an eligible student.
-   * Enforces ONE ACTIVE REQUEST RULE.
-   * Auto-spawns clearance records for all active required departments.
+   * Ensure an NDC Request and all departmental clearance records exist for a student.
+   * Institutional-Driven Workflow: Automatically called on student creation, import, or status check.
    */
-  public static async createNdcRequest(studentId: string | mongoose.Types.ObjectId, reqObj?: any): Promise<any> {
+  public static async ensureStudentNdcRequest(studentId: string | mongoose.Types.ObjectId, reqObj?: any): Promise<any> {
     const student = await Student.findById(studentId);
     if (!student || !student.isActive) {
-      throw new Error('Student record not found or student is inactive.');
+      return null;
     }
 
-    // Check ONE ACTIVE REQUEST RULE
-    const activeRequest = await NdcRequest.findOne({
-      studentId: student._id,
-      status: { $in: [NdcRequestStatus.PENDING, NdcRequestStatus.IN_PROGRESS, NdcRequestStatus.BLOCKED] }
-    });
+    let ndcRequest = await NdcRequest.findOne({ studentId: student._id });
 
-    if (activeRequest) {
-      throw new Error(`You already have an active No Due Certificate request (${activeRequest.requestNumber}) with status [${activeRequest.status}].`);
+    if (!ndcRequest) {
+      const currentYear = new Date().getFullYear();
+      const count = await NdcRequest.countDocuments();
+      const requestNumber = `NDC-${currentYear}-${String(count + 1).padStart(6, '0')}`;
+
+      ndcRequest = await NdcRequest.create({
+        requestNumber,
+        studentId: student._id,
+        status: NdcRequestStatus.IN_PROGRESS,
+        submittedAt: new Date()
+      });
     }
 
-    // Generate Request Number (e.g. NDC-2026-000001)
-    const currentYear = new Date().getFullYear();
-    const count = await NdcRequest.countDocuments();
-    const requestNumber = `NDC-${currentYear}-${String(count + 1).padStart(6, '0')}`;
-
-    // Create NDC Request
-    const ndcRequest = await NdcRequest.create({
-      requestNumber,
-      studentId: student._id,
-      status: NdcRequestStatus.IN_PROGRESS,
-      submittedAt: new Date()
-    });
-
-    // 1. General Institutional Clearance Sections (Library, Accounts, Labs, Hostel, Sports, Admin)
+    // Identify all required clearance departments
     const generalDepartments = await ClearanceDepartment.find({
       isActive: true,
       requiresClearance: true,
@@ -52,7 +43,6 @@ export class NdcWorkflowService {
     const targetDeptMap = new Map<string, any>();
     generalDepartments.forEach((d) => targetDeptMap.set(String(d._id), d));
 
-    // 2. ONLY the student's own academic branch department / HOD (derived from USN e.g. IS, CS, EC, ME, etc.)
     if (student.departmentId) {
       const studentBranchDept = await ClearanceDepartment.findById(student.departmentId);
       if (studentBranchDept && studentBranchDept.isActive && studentBranchDept.requiresClearance) {
@@ -60,26 +50,39 @@ export class NdcWorkflowService {
       }
     }
 
-    const clearanceTasks = Array.from(targetDeptMap.values()).map((dept) => ({
-      ndcRequestId: ndcRequest._id,
-      studentId: student._id,
-      departmentId: dept._id,
-      status: DepartmentClearanceStatus.PENDING
-    }));
+    // Ensure clearance task exists for each required department
+    const existingClearances = await NdcClearance.find({ ndcRequestId: ndcRequest._id });
+    const existingDeptIds = new Set(existingClearances.map((c) => String(c.departmentId)));
 
-    if (clearanceTasks.length > 0) {
-      await NdcClearance.insertMany(clearanceTasks);
+    const newTasksToInsert: any[] = [];
+    for (const dept of targetDeptMap.values()) {
+      if (!existingDeptIds.has(String(dept._id))) {
+        newTasksToInsert.push({
+          ndcRequestId: ndcRequest._id,
+          studentId: student._id,
+          departmentId: dept._id,
+          status: DepartmentClearanceStatus.PENDING
+        });
+      }
     }
 
-    await AuditService.log(
-      reqObj || null,
-      'NDC_CREATED',
-      'NdcRequest',
-      `Applied for No Due Certificate [${requestNumber}] for student [${student.usn}]. Created ${clearanceTasks.length} clearance tasks.`,
-      ndcRequest._id
-    );
+    if (newTasksToInsert.length > 0) {
+      await NdcClearance.insertMany(newTasksToInsert);
+    }
+
+    // Recalculate status to keep request state synchronized
+    await this.checkAndUpdateNdcStatus(ndcRequest._id, undefined, reqObj);
 
     return ndcRequest;
+  }
+
+  /**
+   * Create an NDC Request for an eligible student.
+   * Enforces ONE ACTIVE REQUEST RULE.
+   * Auto-spawns clearance records for all active required departments.
+   */
+  public static async createNdcRequest(studentId: string | mongoose.Types.ObjectId, reqObj?: any): Promise<any> {
+    return this.ensureStudentNdcRequest(studentId, reqObj);
   }
 
   /**
@@ -198,6 +201,20 @@ export class NdcWorkflowService {
         { status: oldStatus },
         { status: newStatus }
       );
+
+      // If not approved (due or hold), automatically revoke any existing certificate
+      if (newStatus !== NdcRequestStatus.APPROVED) {
+        const NdcCertificate = (await import('../models/NdcCertificate')).default;
+        const existingCert = await NdcCertificate.findOne({ ndcRequestId: request._id, status: 'VALID' });
+        if (existingCert) {
+          existingCert.status = 'REVOKED' as any;
+          existingCert.revocationReason = hasDue ? 'Department marked student with outstanding dues.' : 'Department clearance put on hold.';
+          existingCert.revokedAt = new Date();
+          await existingCert.save();
+          request.certificateId = undefined as any;
+          await request.save();
+        }
+      }
 
       // If approved, trigger Certificate Generation automatically
       if (newStatus === NdcRequestStatus.APPROVED) {

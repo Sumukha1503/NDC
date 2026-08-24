@@ -19,19 +19,35 @@ export class CertificateController {
 
       if (status) query.status = status;
 
+      // HOD Scope: Only certificates of students belonging to HOD's academic department
+      if (req.user.role === UserRole.HOD && req.user.departmentId) {
+        const branchStudents = await Student.find({ departmentId: req.user.departmentId }).select('_id');
+        query.studentId = { $in: branchStudents.map((s) => s._id) };
+      }
+
       if (search) {
-        const matchingStudents = await Student.find({
+        const searchStudentQuery: any = {
           $or: [
             { usn: new RegExp(String(search), 'i') },
             { fullName: new RegExp(String(search), 'i') }
           ]
-        }).select('_id');
+        };
 
+        if (req.user.role === UserRole.HOD && req.user.departmentId) {
+          searchStudentQuery.departmentId = req.user.departmentId;
+        }
+
+        const matchingStudents = await Student.find(searchStudentQuery).select('_id');
         const studentIds = matchingStudents.map((s) => s._id);
-        query.$or = [
-          { certificateNumber: new RegExp(String(search), 'i') },
-          { studentId: { $in: studentIds } }
-        ];
+
+        if (query.studentId) {
+          query.studentId = { $in: studentIds };
+        } else {
+          query.$or = [
+            { certificateNumber: new RegExp(String(search), 'i') },
+            { studentId: { $in: studentIds } }
+          ];
+        }
       }
 
       const pageNum = parseInt(String(page), 10);
@@ -71,6 +87,14 @@ export class CertificateController {
         return;
       }
 
+      // Backend RBAC Check for Student viewing their own certificates
+      if (req.user.role === UserRole.STUDENT && req.user.associatedStudentId) {
+        if (String(studentId) !== String(req.user.associatedStudentId)) {
+          res.status(403).json({ success: false, message: 'Forbidden: You can only view your own certificates.' });
+          return;
+        }
+      }
+
       // Auto-generate missing certificates for fully cleared requests
       const { default: NdcRequest } = await import('../models/NdcRequest');
       const { default: NdcClearance } = await import('../models/NdcClearance');
@@ -107,21 +131,35 @@ export class CertificateController {
         return;
       }
 
-      // Authorization check: Students can only download their own certificate
-      const targetStudentId = certificate.studentId?._id || certificate.studentId;
+      if (certificate.status === CertificateStatus.REVOKED) {
+        res.status(400).json({ success: false, message: 'Cannot download a revoked certificate.' });
+        return;
+      }
+
+      const student = await Student.findById(certificate.studentId?._id || certificate.studentId);
+      if (!student) {
+        res.status(404).json({ success: false, message: 'Associated student record not found.' });
+        return;
+      }
+
+      // STRICT BACKEND RBAC VALIDATION
       if (req.user.role === UserRole.STUDENT) {
-        const student = await Student.findById(req.user.associatedStudentId);
-        const certUsn = certificate.studentUsn || (certificate.studentId as any)?.usn;
-        const certStudentIdStr = String(targetStudentId || '');
+        const certStudentIdStr = String(student._id);
         const userStudentIdStr = String(req.user.associatedStudentId || '');
-
-        const isIdMatch = userStudentIdStr && certStudentIdStr === userStudentIdStr;
-        const isUsnMatch = student && certUsn && student.usn.toUpperCase() === certUsn.toUpperCase();
-
-        if (!isIdMatch && !isUsnMatch) {
-          res.status(403).json({ success: false, message: 'Unauthorized to download this certificate.' });
+        if (userStudentIdStr !== certStudentIdStr) {
+          res.status(403).json({ success: false, message: 'Forbidden: You can only download your own certificate.' });
           return;
         }
+      } else if (req.user.role === UserRole.HOD) {
+        const studentDeptId = String(student.departmentId?._id || student.departmentId);
+        const userDeptId = String(req.user.departmentId || '');
+        if (!userDeptId || studentDeptId !== userDeptId) {
+          res.status(403).json({ success: false, message: 'Forbidden: Only the student’s academic department HOD/faculty can download this certificate.' });
+          return;
+        }
+      } else if (req.user.role === UserRole.DEPARTMENT_OFFICER) {
+        res.status(403).json({ success: false, message: 'Forbidden: Clearance department officers are not authorized to download final student certificates.' });
+        return;
       }
 
       if (!certificate.pdfPath) {
@@ -133,20 +171,51 @@ export class CertificateController {
         ? certificate.pdfPath
         : path.resolve(process.cwd(), certificate.pdfPath.replace(/^\//, ''));
 
-      if (!fs.existsSync(fullPath)) {
-        // Re-render PDF on the fly if missing from storage
-        const updatedCert = await CertificateService.generateCertificate(certificate.ndcRequestId, req.user._id, req);
-        if (updatedCert && updatedCert.pdfPath) {
-          fullPath = path.isAbsolute(updatedCert.pdfPath)
-            ? updatedCert.pdfPath
-            : path.resolve(process.cwd(), updatedCert.pdfPath.replace(/^\//, ''));
-        }
-      }
+      // Always verify clearance tasks & ensure ZERO dues or holds
+      const studentDoc = await Student.findById(certificate.studentId?._id || certificate.studentId).populate('departmentId');
+      const NdcClearance = (await import('../models/NdcClearance')).default;
+      const clearanceDocs = await NdcClearance.find({ ndcRequestId: certificate.ndcRequestId })
+        .populate('departmentId')
+        .populate('reviewedBy', 'name role')
+        .sort({ createdAt: 1 });
 
-      if (!fs.existsSync(fullPath)) {
-        res.status(404).json({ success: false, message: `PDF file not found at: ${fullPath}` });
+      const hasUnresolved = clearanceDocs.some((c: any) => 
+        c.status === 'DUE' || 
+        c.status === 'ON_HOLD' || 
+        c.status === 'PENDING' || 
+        (c.dueAmount && c.dueAmount > 0)
+      );
+
+      if (hasUnresolved || clearanceDocs.length === 0) {
+        res.status(400).json({
+          success: false,
+          message: 'Cannot download certificate: Student has pending departmental dues, unresolved holds, or incomplete clearance tasks.'
+        });
         return;
       }
+
+      const clearanceItems = clearanceDocs.map((c: any) => ({
+        departmentName: c.departmentId?.name || 'Department Desk',
+        departmentCode: c.departmentId?.code || 'DEPT',
+        status: c.status || 'CLEARED',
+        approvalTimestamp: c.reviewedAt || c.updatedAt || certificate.issuedAt || new Date(),
+        reviewedByName: c.reviewedBy?.name || 'Clearance Officer'
+      }));
+
+      await PdfService.generateCertificatePdf(
+        {
+          certificateNumber: certificate.certificateNumber,
+          studentName: studentDoc?.fullName || certificate.studentName || 'Student Name',
+          usn: studentDoc?.usn || certificate.studentUsn || 'USN',
+          departmentName: (studentDoc?.departmentId as any)?.name || certificate.departmentName || 'General',
+          batch: studentDoc?.batch || '2022-2026',
+          academicYear: studentDoc?.academicYear || '2025-2026',
+          issuedAt: certificate.issuedAt || new Date(),
+          hodName: (studentDoc?.departmentId as any)?.hodName,
+          clearances: clearanceItems
+        },
+        fullPath
+      );
 
       res.setHeader('Content-Type', 'application/pdf');
       res.setHeader('Content-Disposition', `attachment; filename="NDC_${certificate.certificateNumber.replace(/[\/\\:]/g, '_')}.pdf"`);

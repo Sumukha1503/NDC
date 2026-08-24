@@ -8,6 +8,8 @@ export interface IClearanceDepartment extends Document {
   isAcademicBranch: boolean;
   displayOrder: number;
   isActive: boolean;
+  hodName?: string;
+  hodDesignation?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -20,7 +22,9 @@ const ClearanceDepartmentSchema: Schema = new Schema(
     requiresClearance: { type: Boolean, default: true },
     isAcademicBranch: { type: Boolean, default: false },
     displayOrder: { type: Number, default: 0 },
-    isActive: { type: Boolean, default: true }
+    isActive: { type: Boolean, default: true },
+    hodName: { type: String, default: '' },
+    hodDesignation: { type: String, default: 'Head of the Department' }
   },
   { timestamps: true }
 );

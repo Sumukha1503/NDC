@@ -74,17 +74,33 @@ export class ImportService {
       const rawEmail = raw['EMAIL'] || raw['Email'] || raw['email'] || '';
       const rawPhone = raw['Phone'] || raw['phone'] || raw['Mobile'] || '';
       const rawDept = raw['DEPARTMENT'] || raw['Department'] || raw['department'] || raw['Dept'] || raw['STREAM'] || '';
-      const rawSection = raw['SECTION'] || raw['Section'] || raw['section'] || 'A';
-      const rawBatch = raw['BATCH'] || raw['Batch'] || raw['batch'] || '2022-2026';
-      const rawAcadYear = raw['ACADEMIC YEAR'] || raw['Academic Year'] || raw['academicYear'] || '2025-2026';
+      const rawBatch = raw['BATCH'] || raw['Batch'] || raw['batch'] || '';
+      const rawAcadYear = raw['ACADEMIC YEAR'] || raw['Academic Year'] || raw['academicYear'] || '';
       const rawSem = raw['SEMESTER'] || raw['Semester'] || raw['semester'] || '8th Semester';
       const rawYear = raw['YEAR'] || raw['Year'] || raw['year'] || '4th Year';
-      const rawAdmYear = parseInt(raw['Admission Year'] || raw['admissionYear'] || '2022', 10);
-      const rawGradYear = parseInt(raw['Graduation Year'] || raw['graduationYear'] || '2026', 10);
 
       const normalizedUsn = normalizeUsn(String(rawUsn));
       const normalizedEmail = String(rawEmail).trim().toLowerCase();
       const normalizedName = String(rawName).trim();
+
+      // Dynamic Batch calculation if not provided in Excel
+      let finalBatch = String(rawBatch).trim();
+      let finalAdmYear = parseInt(raw['Admission Year'] || raw['admissionYear'] || '0', 10);
+      let finalGradYear = parseInt(raw['Graduation Year'] || raw['graduationYear'] || '0', 10);
+
+      if (!finalBatch && normalizedUsn) {
+        const usnMatch = normalizedUsn.match(/4MC(\d{2})/i);
+        if (usnMatch) {
+          const admYr = 2000 + parseInt(usnMatch[1], 10);
+          finalAdmYear = finalAdmYear || admYr;
+          finalGradYear = finalGradYear || (admYr + 4);
+          finalBatch = `${admYr}-${admYr + 4}`;
+        }
+      }
+      if (!finalBatch) finalBatch = '2022-2026';
+      if (!finalAdmYear) finalAdmYear = 2022;
+      if (!finalGradYear) finalGradYear = 2026;
+      const finalAcadYear = rawAcadYear || `${finalGradYear - 1}-${finalGradYear}`;
 
       const errors: string[] = [];
 
@@ -134,13 +150,13 @@ export class ImportService {
         departmentCodeOrName: detectedDeptName,
         detectedDepartmentCode: detectedDeptCode,
         detectedDepartmentName: detectedDeptName,
-        section: String(rawSection).trim().toUpperCase(),
-        batch: String(rawBatch).trim(),
-        academicYear: String(rawAcadYear).trim(),
+        section: String(raw['SECTION'] || raw['Section'] || raw['section'] || 'A').trim().toUpperCase(),
+        batch: finalBatch,
+        academicYear: finalAcadYear,
         semester: String(rawSem).trim(),
         year: String(rawYear).trim(),
-        admissionYear: isNaN(rawAdmYear) ? 2022 : rawAdmYear,
-        graduationYear: isNaN(rawGradYear) ? 2026 : rawGradYear,
+        admissionYear: finalAdmYear,
+        graduationYear: finalGradYear,
         isValid: errors.length === 0,
         isDuplicate: false,
         errors,
@@ -414,6 +430,13 @@ export class ImportService {
     }
 
     await Promise.all(bulkPromises);
+
+    // Auto-initialize NDC clearance tasks for all imported/created students
+    const { NdcWorkflowService } = await import('./NdcWorkflowService');
+    const allProcessedStudents = await Student.find({ usn: { $in: validRows.map((r) => r.usn) } });
+    for (const student of allProcessedStudents) {
+      await NdcWorkflowService.ensureStudentNdcRequest(student._id, reqObj);
+    }
 
     await AuditService.log(
       reqObj || null,

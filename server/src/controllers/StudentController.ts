@@ -9,10 +9,11 @@ import { UserRole } from '../constants/roles';
 import { normalizeUsn } from '../utils/usnNormalizer';
 import { ImportService } from '../services/ImportService';
 import { AuditService } from '../services/AuditService';
+import { NdcWorkflowService } from '../services/NdcWorkflowService';
 import { AuthRequest } from '../middleware/auth';
 
 export class StudentController {
-  public static async getAllStudents(req: Request, res: Response): Promise<void> {
+  public static async getAllStudents(req: AuthRequest, res: Response): Promise<void> {
     try {
       const { search, departmentId, batch, academicYear, page = '1', limit = '20' } = req.query;
       const query: any = {};
@@ -25,6 +26,15 @@ export class StudentController {
       if (departmentId) query.departmentId = departmentId;
       if (batch) query.batch = batch;
       if (academicYear) query.academicYear = academicYear;
+
+      // Backend RBAC Scoping Enforcement
+      if (req.user) {
+        if (req.user.role === UserRole.HOD && req.user.departmentId) {
+          query.departmentId = req.user.departmentId;
+        } else if (req.user.role === UserRole.STUDENT && req.user.associatedStudentId) {
+          query._id = req.user.associatedStudentId;
+        }
+      }
 
       const pageNum = parseInt(String(page), 10);
       const limitNum = parseInt(String(limit), 10);
@@ -52,13 +62,29 @@ export class StudentController {
     }
   }
 
-  public static async getStudentById(req: Request, res: Response): Promise<void> {
+  public static async getStudentById(req: AuthRequest, res: Response): Promise<void> {
     try {
       const student = await Student.findById(req.params.id).populate('departmentId');
       if (!student) {
         res.status(404).json({ success: false, message: 'Student not found.' });
         return;
       }
+
+      // Backend RBAC Scoping Enforcement
+      if (req.user) {
+        if (req.user.role === UserRole.HOD && req.user.departmentId) {
+          if (String(student.departmentId?._id || student.departmentId) !== String(req.user.departmentId)) {
+            res.status(403).json({ success: false, message: 'Forbidden: You can only access students from your academic department.' });
+            return;
+          }
+        } else if (req.user.role === UserRole.STUDENT && req.user.associatedStudentId) {
+          if (String(student._id) !== String(req.user.associatedStudentId)) {
+            res.status(403).json({ success: false, message: 'Forbidden: You can only access your own profile.' });
+            return;
+          }
+        }
+      }
+
       res.status(200).json({ success: true, data: student });
     } catch (err: any) {
       res.status(500).json({ success: false, message: err.message });
@@ -126,6 +152,9 @@ export class StudentController {
           mustChangePassword: true
         });
       }
+
+      // Auto-initialize NDC clearance tasks for institution-driven workflow
+      await NdcWorkflowService.ensureStudentNdcRequest(student._id, req);
 
       await AuditService.log(req, 'STUDENT_CREATED', 'Student', `Created student [${student.usn}] (${student.fullName}).`, student._id);
 
@@ -323,6 +352,49 @@ export class StudentController {
         success: true,
         message: `Successfully deleted ${deleteResult.deletedCount} student records.`,
         deletedCount: deleteResult.deletedCount
+      });
+    } catch (err: any) {
+      res.status(500).json({ success: false, message: err.message });
+    }
+  }
+
+  /**
+   * Bulk Update Batch Year for Selected or All Students
+   */
+  public static async bulkUpdateBatch(req: AuthRequest, res: Response): Promise<void> {
+    try {
+      const { studentIds, updateAll, batch, academicYear } = req.body;
+      if (!batch || !batch.trim()) {
+        res.status(400).json({ success: false, message: 'Batch Year (e.g. 2024-2028) is required.' });
+        return;
+      }
+
+      const cleanBatch = batch.trim();
+      const updateData: any = { batch: cleanBatch };
+      if (academicYear) updateData.academicYear = academicYear.trim();
+
+      let filter: any = {};
+      if (!updateAll) {
+        if (!Array.isArray(studentIds) || studentIds.length === 0) {
+          res.status(400).json({ success: false, message: 'Please select student records or specify updateAll.' });
+          return;
+        }
+        filter = { _id: { $in: studentIds } };
+      }
+
+      const updateResult = await Student.updateMany(filter, { $set: updateData });
+
+      await AuditService.log(
+        req,
+        'STUDENTS_BATCH_UPDATED',
+        'Student',
+        `Updated batch year to [${cleanBatch}] for ${updateResult.modifiedCount} students.`
+      );
+
+      res.status(200).json({
+        success: true,
+        message: `Successfully updated batch year to "${cleanBatch}" for ${updateResult.modifiedCount} students.`,
+        modifiedCount: updateResult.modifiedCount
       });
     } catch (err: any) {
       res.status(500).json({ success: false, message: err.message });

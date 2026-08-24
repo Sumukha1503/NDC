@@ -66,17 +66,10 @@ export const StudentDashboard: React.FC = () => {
           <div className="w-16 h-16 bg-blue-50 text-blue-600 rounded-full flex items-center justify-center mx-auto">
             <FileCheck2 className="w-8 h-8" />
           </div>
-          <h3 className="text-xl font-bold text-slate-900">Apply for No Due Certificate</h3>
+          <h3 className="text-xl font-bold text-slate-900">Institutional Clearance Status</h3>
           <p className="text-sm text-slate-500 max-w-lg mx-auto">
-            You currently have no active No Due Certificate requests. Click below to initiate your clearance workflow across all college departments.
+            Your clearance process is automatically managed by the college departments. As soon as all required departments complete their clearance evaluation, your No Due Certificate will be issued.
           </p>
-          <Link
-            to="/student/no-due"
-            className="inline-flex items-center gap-2 px-6 py-3 bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm rounded-xl shadow-md transition-all"
-          >
-            Start Application Now
-            <ArrowRight className="w-4 h-4" />
-          </Link>
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -84,17 +77,17 @@ export const StudentDashboard: React.FC = () => {
           <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm space-y-6 flex flex-col justify-between">
             <div>
               <div className="flex items-center justify-between mb-4">
-                <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">Active NDC Request</span>
+                <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">Institutional NDC Status</span>
                 <ClearanceStatusBadge status={ndcRequest.status} size="lg" />
               </div>
 
               <div className="space-y-2 text-xs">
                 <div className="flex justify-between py-1 border-b border-slate-100">
-                  <span className="text-slate-500">Request Number</span>
+                  <span className="text-slate-500">Record Number</span>
                   <span className="font-mono font-bold text-slate-900">{ndcRequest.requestNumber}</span>
                 </div>
                 <div className="flex justify-between py-1 border-b border-slate-100">
-                  <span className="text-slate-500">Submitted On</span>
+                  <span className="text-slate-500">Initialized On</span>
                   <span className="font-semibold text-slate-700">{new Date(ndcRequest.submittedAt).toLocaleDateString()}</span>
                 </div>
                 {ndcRequest.certificateId && (
@@ -112,19 +105,12 @@ export const StudentDashboard: React.FC = () => {
                 {progress.cleared} of {progress.total} Departments Cleared
               </p>
             </div>
-
-            <Link
-              to="/student/no-due"
-              className="w-full py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold text-xs rounded-xl text-center transition-colors block"
-            >
-              View Full Clearance Details →
-            </Link>
           </div>
 
           {/* Quick Clearance Department Breakdown List */}
           <div className="lg:col-span-2 bg-white rounded-2xl p-6 border border-slate-200 shadow-sm space-y-4">
             <h3 className="text-base font-bold text-slate-900 flex items-center justify-between">
-              <span>Departmental Clearances</span>
+              <span>Departmental Clearance Progress</span>
               <span className="text-xs text-slate-400 font-normal">Real-time status updates</span>
             </h3>
 

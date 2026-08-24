@@ -11,31 +11,13 @@ import { UserRole } from '../constants/roles';
 
 export class NdcController {
   /**
-   * Student applies for a No Due Certificate.
+   * Student applies for a No Due Certificate (Deprecated / Blocked).
    */
   public static async applyForNdc(req: AuthRequest, res: Response): Promise<void> {
-    try {
-      let studentId = req.user.associatedStudentId;
-
-      // Admin applying on behalf of student
-      if (!studentId && (req.user.role === UserRole.SUPER_ADMIN || req.user.role === UserRole.ADMIN)) {
-        studentId = req.body.studentId;
-      }
-
-      if (!studentId) {
-        res.status(400).json({ success: false, message: 'Student ID is required to apply for NDC.' });
-        return;
-      }
-
-      const ndcRequest = await NdcWorkflowService.createNdcRequest(studentId, req);
-      res.status(201).json({
-        success: true,
-        message: 'No Due Certificate application submitted successfully.',
-        data: ndcRequest
-      });
-    } catch (err: any) {
-      res.status(400).json({ success: false, message: err.message });
-    }
+    res.status(400).json({
+      success: false,
+      message: 'The NDC system is institution-driven. No manual NDC application is required. Clearance tasks are automatically initialized by the institution.'
+    });
   }
 
   /**
@@ -56,7 +38,17 @@ export class NdcController {
         return;
       }
 
-      const student = await Student.findById(studentId).populate('departmentId');
+      // Backend RBAC Scoping for Student/HOD reading student NDC status
+      if (req.user) {
+        if (req.user.role === UserRole.STUDENT && req.user.associatedStudentId) {
+          if (String(studentId) !== String(req.user.associatedStudentId)) {
+            res.status(403).json({ success: false, message: 'Forbidden: You can only view your own clearance status.' });
+            return;
+          }
+        }
+      }
+
+      let student = await Student.findById(studentId).populate('departmentId');
       if (!student) {
         res.status(200).json({
           success: true,
@@ -69,9 +61,12 @@ export class NdcController {
         return;
       }
 
-      const ndcRequest = await NdcRequest.findOne({ studentId: student._id })
-        .sort({ createdAt: -1 })
-        .populate('certificateId');
+      // Auto-ensure NDC request and clearances exist for institution-driven workflow
+      let ndcRequest = await NdcWorkflowService.ensureStudentNdcRequest(student._id, req);
+
+      if (!ndcRequest) {
+        ndcRequest = await NdcRequest.findOne({ studentId: student._id }).sort({ createdAt: -1 });
+      }
 
       if (!ndcRequest) {
         res.status(200).json({
@@ -138,7 +133,7 @@ export class NdcController {
   }
 
   /**
-   * Get all NDC requests (Admin / Overview).
+   * Get all NDC requests (Admin / Overview / HOD).
    */
   public static async getAllNdcRequests(req: AuthRequest, res: Response): Promise<void> {
     try {
@@ -147,19 +142,35 @@ export class NdcController {
 
       if (status) query.status = status;
 
+      // HOD Scope: Only students of HOD's academic department
+      if (req.user.role === UserRole.HOD && req.user.departmentId) {
+        const hodStudents = await Student.find({ departmentId: req.user.departmentId }).select('_id');
+        query.studentId = { $in: hodStudents.map((s) => s._id) };
+      }
+
       if (search) {
-        const matchingStudents = await Student.find({
+        const searchStudentQuery: any = {
           $or: [
             { usn: new RegExp(String(search), 'i') },
             { fullName: new RegExp(String(search), 'i') }
           ]
-        }).select('_id');
+        };
+        if (req.user.role === UserRole.HOD && req.user.departmentId) {
+          searchStudentQuery.departmentId = req.user.departmentId;
+        }
 
+        const matchingStudents = await Student.find(searchStudentQuery).select('_id');
         const studentIds = matchingStudents.map((s) => s._id);
-        query.$or = [
-          { requestNumber: new RegExp(String(search), 'i') },
-          { studentId: { $in: studentIds } }
-        ];
+
+        if (query.studentId) {
+          // Intersect studentId list with search matching studentIds
+          query.studentId = { $in: studentIds };
+        } else {
+          query.$or = [
+            { requestNumber: new RegExp(String(search), 'i') },
+            { studentId: { $in: studentIds } }
+          ];
+        }
       }
 
       const pageNum = parseInt(String(page), 10);
@@ -191,31 +202,38 @@ export class NdcController {
 
   /**
    * Get Department Officer Clearance Queue.
+   * Scoped by Role:
+   * - HOD: Academic branch scope (sees only students in their academic department across all clearance tasks).
+   * - DEPARTMENT_OFFICER: Central clearance scope (sees all students, but ONLY for their assigned clearance department).
    */
   public static async getOfficerClearances(req: AuthRequest, res: Response): Promise<void> {
     try {
-      let departmentIds: any[] = [];
-
-      if (req.user.role === UserRole.DEPARTMENT_OFFICER || req.user.role === UserRole.HOD) {
-        const officer = await ClearanceOfficer.findOne({ userId: req.user._id });
-        if (officer && officer.departmentIds.length > 0) {
-          departmentIds = officer.departmentIds;
-        } else if (req.user.departmentId) {
-          departmentIds = [req.user.departmentId];
-        }
-      }
-
       const { status, search, departmentId } = req.query;
       const query: any = {};
 
-      if (departmentId) {
-        query.departmentId = departmentId;
-      } else if (departmentIds.length > 0) {
-        query.departmentId = { $in: departmentIds };
-      }
-
       if (status) {
         query.status = status;
+      }
+
+      if (req.user.role === UserRole.DEPARTMENT_OFFICER) {
+        let assignedDeptIds: any[] = [];
+        const officer = await ClearanceOfficer.findOne({ userId: req.user._id });
+        if (officer && officer.departmentIds.length > 0) {
+          assignedDeptIds = officer.departmentIds;
+        } else if (req.user.departmentId) {
+          assignedDeptIds = [req.user.departmentId];
+        }
+
+        if (departmentId) {
+          query.departmentId = departmentId;
+        } else if (assignedDeptIds.length > 0) {
+          query.departmentId = { $in: assignedDeptIds };
+        }
+      } else if (req.user.role === UserRole.HOD && req.user.departmentId) {
+        // Faculty / HOD sees clearance tasks for their academic department desk (1 per student = 140)
+        query.departmentId = req.user.departmentId;
+      } else if (departmentId) {
+        query.departmentId = departmentId;
       }
 
       let clearances = await NdcClearance.find(query)
